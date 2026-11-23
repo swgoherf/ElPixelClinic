@@ -12,13 +12,16 @@ public class OfficeEventsConsumer :
     IConsumer<OfficeDeletedEvent>
 {
     private readonly IOfficeReplicaRepository _officeRepository;
+    private readonly IDoctorCacheService _cacheService;
     private readonly ILogger<OfficeEventsConsumer> _logger;
 
     public OfficeEventsConsumer(
         IOfficeReplicaRepository officeRepository,
+        IDoctorCacheService cacheService,
         ILogger<OfficeEventsConsumer> logger)
     {
         _officeRepository = officeRepository;
+        _cacheService = cacheService;
         _logger = logger;
     }
 
@@ -34,6 +37,8 @@ public class OfficeEventsConsumer :
             Address = msg.Address,
             IsActive = msg.IsActive
         });
+
+        await _cacheService.InvalidateAllAsync();
     }
 
     public async Task Consume(ConsumeContext<OfficeStatusChangedEvent> context)
@@ -43,6 +48,8 @@ public class OfficeEventsConsumer :
         _logger.LogInformation("Processing OfficeStatusChangedEvent for Office ID: {OfficeId}, IsActive: {IsActive}", msg.OfficeId, msg.IsActive);
 
         await _officeRepository.UpdateStatusAsync(msg.OfficeId, msg.IsActive);
+
+        await _cacheService.InvalidateAllAsync();
     }
 
     public async Task Consume(ConsumeContext<OfficeDeletedEvent> context)
@@ -52,5 +59,7 @@ public class OfficeEventsConsumer :
         _logger.LogInformation("Processing OfficeDeletedEvent for Office ID: {OfficeId}", msg.Id);
 
         await _officeRepository.DeleteAsync(msg.Id);
+
+        await _cacheService.InvalidateAllAsync();
     }
 }

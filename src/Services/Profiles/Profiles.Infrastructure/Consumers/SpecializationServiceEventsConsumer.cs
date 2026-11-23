@@ -10,13 +10,16 @@ public class SpecializationServiceEventsConsumer :
     IConsumer<SpecializationServiceDeletedEvent>
 {
     private readonly ISpecializationServiceReplicaRepository _specializationServiceRepository;
+    private readonly IDoctorCacheService _cacheService;
     private readonly ILogger<SpecializationServiceEventsConsumer> _logger;
 
     public SpecializationServiceEventsConsumer(
         ISpecializationServiceReplicaRepository specializationServiceRepository,
+        IDoctorCacheService cacheService,
         ILogger<SpecializationServiceEventsConsumer> logger)
     {
         _specializationServiceRepository = specializationServiceRepository;
+        _cacheService = cacheService;
         _logger = logger;
     }
 
@@ -31,6 +34,8 @@ public class SpecializationServiceEventsConsumer :
         );
 
         await _specializationServiceRepository.AddAsync(msg.SpecializationName, msg.ServiceName);
+
+        await _cacheService.InvalidateAllAsync();
     }
 
     public async Task Consume(ConsumeContext<SpecializationServiceDeletedEvent> context)
@@ -44,5 +49,7 @@ public class SpecializationServiceEventsConsumer :
         );
 
         await _specializationServiceRepository.DeleteAsync(msg.SpecializationName, msg.ServiceName);
+
+        await _cacheService.InvalidateAllAsync();
     }
 }

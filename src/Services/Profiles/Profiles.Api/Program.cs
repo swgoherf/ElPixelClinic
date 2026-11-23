@@ -8,10 +8,12 @@ using Profiles.Api.Exceptions;
 using Profiles.Api.Services;
 using Profiles.Application.Common.Interfaces;
 using Profiles.Application.Services;
+using Profiles.Infrastructure.Cache;
 using Profiles.Infrastructure.Consumers;
 using Profiles.Infrastructure.Data;
 using Profiles.Infrastructure.Events;
 using Profiles.Infrastructure.Repositories;
+using StackExchange.Redis;
 
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 SqlMapper.AddTypeHandler(new DateOnlyTypeHandler());
@@ -37,6 +39,34 @@ builder.Services.AddScoped<IProfileEventPublisher, MassTransitProfileEventPublis
 builder.Services.AddScoped<IDoctorService, DoctorService>();
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IReceptionistService, ReceptionistService>();
+
+var redisConfig = builder.Configuration.GetSection("Redis");
+var redisConnectionString = redisConfig.GetValue<string>("ConnectionString") ?? "localhost:6379";
+var redisEnabled = redisConfig.GetValue("Enabled", true);
+
+if (redisEnabled)
+{
+    try
+    {
+        var multiplexer = ConnectionMultiplexer.Connect(new ConfigurationOptions
+        {
+            EndPoints = { redisConnectionString },
+            AbortOnConnectFail = false,
+            ConnectTimeout = 2000
+        });
+        builder.Services.AddSingleton<IConnectionMultiplexer>(multiplexer);
+    }
+    catch
+    {
+        builder.Services.AddSingleton<IConnectionMultiplexer>(_ => null!);
+    }
+}
+else
+{
+    builder.Services.AddSingleton<IConnectionMultiplexer>(_ => null!);
+}
+
+builder.Services.AddScoped<IDoctorCacheService, RedisDoctorCacheService>();
 
 var jwtConfig = builder.Configuration.GetSection("Jwt");
 var secretKey = jwtConfig.GetValue<string>("SecretKey") ?? "SuperSecretClinicKeyForJwtTokensThatIsLongEnough32Chars!";

@@ -16,6 +16,7 @@ public class DoctorService : IDoctorService
     private readonly IRegisteredEmailReplicaRepository _registeredEmailRepository;
     private readonly IProfileEventPublisher _eventPublisher;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IDoctorCacheService _cacheService;
 
     public DoctorService(
         IDoctorRepository doctorRepository,
@@ -23,7 +24,8 @@ public class DoctorService : IDoctorService
         ISpecializationServiceReplicaRepository specializationServiceRepository,
         IRegisteredEmailReplicaRepository registeredEmailRepository,
         IProfileEventPublisher eventPublisher,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IDoctorCacheService cacheService)
     {
         _doctorRepository = doctorRepository;
         _officeRepository = officeRepository;
@@ -31,10 +33,17 @@ public class DoctorService : IDoctorService
         _registeredEmailRepository = registeredEmailRepository;
         _eventPublisher = eventPublisher;
         _currentUserService = currentUserService;
+        _cacheService = cacheService;
     }
 
     public async Task<IEnumerable<DoctorCardResponseDto>> GetCardsAsync(DoctorFilterParameters filters)
     {
+        var cached = await _cacheService.GetCardsAsync(filters);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
         var doctors = await _doctorRepository.GetAllAsync(
             fullName: filters.FullName,
             specialization: filters.Specialization,
@@ -44,11 +53,15 @@ public class DoctorService : IDoctorService
 
         var offices = await _officeRepository.GetAddressDictionaryAsync();
 
-        return doctors.Select(doctor =>
+        var result = doctors.Select(doctor =>
         {
             offices.TryGetValue(doctor.OfficeId, out var address);
             return doctor.ToCardResponseDto(address);
-        });
+        }).ToList();
+
+        await _cacheService.SetCardsAsync(filters, result);
+
+        return result;
     }
 
     public async Task<DoctorDetailResponseDto> GetByIdForPatientAsync(Guid id)
@@ -171,6 +184,8 @@ public class DoctorService : IDoctorService
 
         await _eventPublisher.PublishDoctorProfileCreatedAsync(entity.Id, entity.Email, entity.FirstName, entity.LastName);
 
+        await _cacheService.InvalidateAllAsync();
+
         var office = await _officeRepository.GetByIdAsync(entity.OfficeId);
 
         return entity.ToAdminResponseDto(office?.Address);
@@ -225,6 +240,8 @@ public class DoctorService : IDoctorService
 
         await _doctorRepository.UpdateAsync(doctor);
 
+        await _cacheService.InvalidateAllAsync();
+
         var office = await _officeRepository.GetByIdAsync(doctor.OfficeId);
 
         return doctor.ToAdminResponseDto(office?.Address);
@@ -245,6 +262,8 @@ public class DoctorService : IDoctorService
         }
 
         await _doctorRepository.UpdateStatusAsync(id, status);
+
+        await _cacheService.InvalidateAllAsync();
     }
 
     public async Task<IEnumerable<DoctorOfficeFilterItemDto>> GetOfficesFilterAsync(string? specialization = null, bool atWorkOnly = false)
